@@ -32,6 +32,10 @@ impl Direction {
     }
 }
 
+/// Length and frame period of a quick slide.
+const QUICK_SLIDE: Duration = Duration::from_millis(220);
+pub(super) const QUICK_PERIOD: Duration = Duration::from_micros(8_333);
+
 /// The phase one frame of a slide reports to the Dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SlidePhase {
@@ -50,6 +54,9 @@ pub(super) struct SlideFrame {
     /// Travel since the slide began, in desktop widths, signed like
     /// [`Direction::sign`].
     pub progress: f64,
+    /// Exit velocity the release carries, signed like `progress`. A large one
+    /// makes the Dock finish the switch rather than spring back.
+    pub velocity: f64,
     /// When to post the frame, counted from the first one.
     pub at: Duration,
 }
@@ -73,6 +80,7 @@ pub(super) fn slide(direction: Direction) -> Vec<SlideFrame> {
         frames.push(SlideFrame {
             phase,
             progress: direction.sign() * (1.0 - remaining),
+            velocity: 0.0,
             at,
         });
         at += SLIDE_PERIOD;
@@ -80,6 +88,43 @@ pub(super) fn slide(direction: Direction) -> Vec<SlideFrame> {
     frames.push(SlideFrame {
         phase: SlidePhase::Ended,
         progress: direction.sign() * (1.0 - remaining),
+        velocity: direction.sign() * 9999.0,
+        at,
+    });
+    frames
+}
+
+/// The frames of a quick slide among `spaces` desktops, in posting order.
+///
+/// The slide covers the whole way itself, so it lets go gently: an emphatic
+/// release would snap. How much progress one desktop takes depends on how many
+/// there are (measured by Mac Mouse Fix).
+pub(super) fn quick_slide(direction: Direction, spaces: usize) -> Vec<SlideFrame> {
+    let others = u32::try_from(spaces.saturating_sub(1)).map_or(f64::INFINITY, f64::from);
+    let span = direction.sign() * (1.0 + others.max(1.0).recip());
+    let mut frames = Vec::new();
+    let (mut at, mut progress, mut step) = (Duration::ZERO, 0.0, 0.0);
+    while at < QUICK_SLIDE {
+        let time = ((at + QUICK_PERIOD).as_secs_f64() / QUICK_SLIDE.as_secs_f64()).min(1.0);
+        let next = span * (1.0 - (1.0 - time).powf(2.2));
+        step = next - progress;
+        progress = next;
+        frames.push(SlideFrame {
+            phase: if frames.is_empty() {
+                SlidePhase::Began
+            } else {
+                SlidePhase::Changed
+            },
+            progress,
+            velocity: 0.0,
+            at,
+        });
+        at += QUICK_PERIOD;
+    }
+    frames.push(SlideFrame {
+        phase: SlidePhase::Ended,
+        progress,
+        velocity: step * 100.0,
         at,
     });
     frames

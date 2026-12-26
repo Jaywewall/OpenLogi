@@ -85,6 +85,8 @@ lock_key_notifications_description = "Afficher brièvement à l'écran lorsqu'un
 lock_key_notifications_description_macos = "Afficher brièvement à l'écran lorsqu'un clavier active ou désactive Verr. Maj."
 animate_desktop_switch = "Animer le changement de bureau"
 animate_desktop_switch_description = "Bureau précédent et Bureau suivant glissent vers le bureau voisin, comme un balayage à trois doigts. Désactivez pour changer instantanément."
+quick_desktop_switch = "Fast desktop slide"
+quick_desktop_switch_description = "Slide between desktops in about a fifth of a second. Quick presses in a row each move one desktop. While this is on, the animation setting below has no effect."
 openlogi = "OpenLogi"
 
 [device]

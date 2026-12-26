@@ -23,6 +23,8 @@ extend-ignore-re = ['\bOL-SER-[0-9]{5}\b']
 PNGs = "PNGs"
 # async-hid's `Device::open_writeable`.
 open_writeable = "open_writeable"
+# mach2's `mach_timebase_info::numer`.
+numer = "numer"
 SWCustomHighligt2 = "SWCustomHighligt2"
 udid = "udid"
 

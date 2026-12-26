@@ -85,6 +85,8 @@ lock_key_notifications_description = "Bir klavye Caps Lock, Num Lock veya Scroll
 lock_key_notifications_description_macos = "Bir klavye Caps Lock'u açtığında ya da kapattığında ekranda kısa süre göster."
 animate_desktop_switch = "Masaüstü geçişini canlandır"
 animate_desktop_switch_description = "Önceki Masaüstü ve Sonraki Masaüstü, üç parmakla kaydırma gibi yandaki masaüstüne kayar. Anında geçmek için kapatın."
+quick_desktop_switch = "Fast desktop slide"
+quick_desktop_switch_description = "Slide between desktops in about a fifth of a second. Quick presses in a row each move one desktop. While this is on, the animation setting below has no effect."
 openlogi = "OpenLogi"
 
 [device]

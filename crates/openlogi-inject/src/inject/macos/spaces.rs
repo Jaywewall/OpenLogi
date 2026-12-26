@@ -12,7 +12,7 @@
 
 use std::ffi::{c_int, c_void};
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{LazyLock, mpsc};
 use std::time::{Duration, Instant};
 
@@ -40,20 +40,22 @@ use super::super::space_switch::{
 use super::{app_services, app_services_symbol};
 
 static BUSY: AtomicBool = AtomicBool::new(false);
-/// Whether a switch slides. The host publishes the user's choice here
+/// Longest a quick switch waits for the one before it.
+const QUICK_QUEUE_LIMIT: Duration = Duration::from_millis(600);
+/// How a switch moves, as a [`DesktopSwitch`]. The host publishes the user's choice here
 /// through [`set_desktop_switch`]; until it does, switches stay instant.
-static SLIDE: AtomicBool = AtomicBool::new(false);
+static SWITCH: AtomicU8 = AtomicU8::new(DesktopSwitch::Instant as u8);
 
 pub(in crate::inject) fn set_desktop_switch(switch: DesktopSwitch) {
-    SLIDE.store(switch == DesktopSwitch::Animated, Ordering::Relaxed);
+    SWITCH.store(switch as u8, Ordering::Relaxed);
 }
 
 fn desktop_switch() -> DesktopSwitch {
-    if SLIDE.load(Ordering::Relaxed) {
-        DesktopSwitch::Animated
-    } else {
-        DesktopSwitch::Instant
-    }
+    let switch = SWITCH.load(Ordering::Relaxed);
+    [DesktopSwitch::Animated, DesktopSwitch::Quick]
+        .into_iter()
+        .find(|&candidate| candidate as u8 == switch)
+        .unwrap_or(DesktopSwitch::Instant)
 }
 
 pub(super) fn previous_desktop() {
@@ -64,7 +66,9 @@ pub(super) fn next_desktop() {
 }
 
 fn start(direction: Direction) {
-    let Some(lease) = Lease::acquire(&BUSY) else {
+    // Read once: a setting changed mid-switch applies to the next one.
+    let switch = desktop_switch();
+    let Some(lease) = acquire_lease(switch) else {
         tracing::debug!(?direction, "Space switch already pending — skipped");
         return;
     };
@@ -74,8 +78,6 @@ fn start(direction: Direction) {
         tracing::warn!(?direction, "Space switch: cursor display unavailable");
         return;
     };
-    // Read once: a setting changed mid-switch applies to the next one.
-    let switch = desktop_switch();
     let result = space_switch::spawn_ordered(move |gate| {
         let _lease = lease;
         autoreleasepool(|_| {
@@ -102,6 +104,19 @@ fn start(direction: Direction) {
     });
     if let Err(error) = result {
         tracing::warn!(?error, "Space switch preparation failed — no retry");
+    }
+}
+
+/// The switch lease. A quick switch waits for the slide before it to land, so
+/// rapid presses each move one desktop; any other is dropped while busy.
+fn acquire_lease(switch: DesktopSwitch) -> Option<Lease<'static>> {
+    let deadline = Instant::now() + QUICK_QUEUE_LIMIT;
+    loop {
+        let lease = Lease::acquire(&BUSY);
+        if lease.is_some() || switch != DesktopSwitch::Quick || Instant::now() >= deadline {
+            return lease;
+        }
+        std::thread::sleep(space_switch::QUICK_PERIOD);
     }
 }
 
@@ -214,6 +229,8 @@ struct Native {
     api: &'static Api,
     display: u32,
     switch: DesktopSwitch,
+    /// Desktops on this display when last read.
+    spaces: usize,
     uuid: String,
     started: Instant,
     changed: mpsc::Receiver<()>,
@@ -238,6 +255,7 @@ impl Native {
             api,
             display,
             switch,
+            spaces: 0,
             uuid,
             started: Instant::now(),
             changed,
@@ -252,15 +270,20 @@ impl Backend for Native {
         // after the query stays queued, including between query and recv_timeout.
         let _ = self.changed.try_recv();
         let state = self.api.state(&self.uuid).ok_or(Failure::Unavailable)?;
+        self.spaces = state.ordered.len();
         tracing::debug!(display_id = self.display, current = state.current, spaces = ?state.ordered,
             "Space state observed");
         Ok(state)
     }
 
     fn post(&mut self, direction: Direction, gate: PostGate) -> Result<(), Failure> {
-        let output = Output::prepare(self.switch, direction).ok_or(Failure::PostFailed)?;
+        let output =
+            Output::prepare(self.switch, direction, self.spaces).ok_or(Failure::PostFailed)?;
         if cursor_display() != Some(self.display) {
             return Err(Failure::ContextChanged);
+        }
+        if self.switch == DesktopSwitch::Quick {
+            run_in_real_time();
         }
         gate.commit(|| output.post())
     }
@@ -293,11 +316,14 @@ enum Output {
 }
 
 impl Output {
-    fn prepare(switch: DesktopSwitch, direction: Direction) -> Option<Self> {
+    fn prepare(switch: DesktopSwitch, direction: Direction, spaces: usize) -> Option<Self> {
         match switch {
             DesktopSwitch::Instant => swipe_events(direction).map(Self::Instant),
+            DesktopSwitch::Quick => {
+                slide_events(&space_switch::quick_slide(direction, spaces)).map(Self::Slide)
+            }
             DesktopSwitch::Animated => {
-                let frames = slide_events(direction)?;
+                let frames = slide_events(&space_switch::slide(direction))?;
                 if let Some(shortcut) = super::symbolic_hotkey::space_shortcut(direction) {
                     return Some(Self::Shortcut {
                         shortcut,
@@ -336,6 +362,48 @@ fn post_slide(frames: &[(Duration, CFRetained<CGEvent>)]) {
             origin: Instant::now(),
         },
     );
+}
+
+/// Schedule this thread in real time. The agent is a background process, whose
+/// timers macOS delays by up to about 32 ms: a quick slide would lose most of
+/// its frames. The switch's thread ends with the switch, and so does this.
+fn run_in_real_time() {
+    use mach2::thread_policy::{
+        THREAD_TIME_CONSTRAINT_POLICY, THREAD_TIME_CONSTRAINT_POLICY_COUNT, thread_policy_set,
+        thread_time_constraint_policy,
+    };
+    let mut timebase = mach2::mach_time::mach_timebase_info::default();
+    // SAFETY: `timebase` is a valid writable output.
+    let known = unsafe { mach2::mach_time::mach_timebase_info(&raw mut timebase) };
+    if known != 0 || timebase.numer == 0 {
+        return;
+    }
+    let ticks = |time: Duration| {
+        let ticks = time.as_nanos() * u128::from(timebase.denom) / u128::from(timebase.numer);
+        u32::try_from(ticks).unwrap_or(u32::MAX)
+    };
+    let mut policy = thread_time_constraint_policy {
+        period: ticks(space_switch::QUICK_PERIOD),
+        computation: ticks(Duration::from_millis(1)),
+        constraint: ticks(Duration::from_millis(4)),
+        preemptible: 1,
+    };
+    // SAFETY: `policy` is live and of the flavor and size the call names, and
+    // the port is the calling thread's own, borrowed from its pthread.
+    let result = unsafe {
+        thread_policy_set(
+            libc::pthread_mach_thread_np(libc::pthread_self()),
+            THREAD_TIME_CONSTRAINT_POLICY,
+            (&raw mut policy).cast(),
+            THREAD_TIME_CONSTRAINT_POLICY_COUNT,
+        )
+    };
+    if result != 0 {
+        tracing::debug!(
+            result,
+            "real-time scheduling refused; the slide may drop frames"
+        );
+    }
 }
 
 /// Posts a slide's frames to the session event tap on the real clock.
@@ -411,14 +479,13 @@ fn field_swipe_events(direction: Direction) -> Option<[CFRetained<CGEvent>; 2]> 
     Some([make(1)?, make(4)?])
 }
 
-/// The events of a slide in `direction`, each with its time from the first.
-fn slide_events(direction: Direction) -> Option<Vec<(Duration, CFRetained<CGEvent>)>> {
-    let frames = space_switch::slide(direction);
+/// The events of a slide, each with its time from the first.
+fn slide_events(frames: &[SlideFrame]) -> Option<Vec<(Duration, CFRetained<CGEvent>)>> {
     match *DOCK_SWIPE_LAYOUT {
-        DockSwipeLayout::HidEvent => hid_slide_events(&frames, natural_scrolling()),
+        DockSwipeLayout::HidEvent => hid_slide_events(frames, natural_scrolling()),
         DockSwipeLayout::Fields => frames
-            .into_iter()
-            .map(|frame| Some((frame.at, slide_event(frame)?)))
+            .iter()
+            .map(|&frame| Some((frame.at, slide_event(frame)?)))
             .collect(),
     }
 }
@@ -448,11 +515,8 @@ fn slide_event(frame: SlideFrame) -> Option<CFRetained<CGEvent>> {
     CGEvent::set_double_value_field(Some(&event), CGEventField(139), horizontal);
     CGEvent::set_integer_value_field(Some(&event), CGEventField(136), 1);
     if frame.phase == SlidePhase::Ended {
-        // An emphatic exit velocity toward the progress sign asks the Dock to
-        // finish the switch rather than spring back, as the instant switch does.
-        let velocity = frame.progress.signum() * 9999.0;
-        CGEvent::set_double_value_field(Some(&event), CGEventField(129), velocity);
-        CGEvent::set_double_value_field(Some(&event), CGEventField(130), velocity);
+        CGEvent::set_double_value_field(Some(&event), CGEventField(129), frame.velocity);
+        CGEvent::set_double_value_field(Some(&event), CGEventField(130), frame.velocity);
     }
     CGEvent::set_integer_value_field(
         Some(&event),
@@ -540,8 +604,13 @@ impl HidSwipe {
     }
 
     /// A swipe event at `progress`, signed the way the private fields sign it.
-    fn event(&self, phase: u32, progress: f64) -> Option<CFRetained<CGEvent>> {
-        let hid = dock_swipe_hid_event(self.class, phase, self.flip * progress)?;
+    fn event(&self, phase: u32, progress: f64, velocity: f64) -> Option<CFRetained<CGEvent>> {
+        let hid = dock_swipe_hid_event(
+            self.class,
+            phase,
+            self.flip * progress,
+            self.flip * velocity,
+        )?;
         let event = CGEvent::new(None)?;
         CGEvent::set_type(Some(&event), CGEventType(30));
         // SAFETY: both objects are live; SkyLight retains the HID event.
@@ -559,8 +628,8 @@ impl HidSwipe {
 fn hid_swipe_events(direction: Direction, natural: bool) -> Option<[CFRetained<CGEvent>; 2]> {
     let swipe = HidSwipe::new(natural)?;
     Some([
-        swipe.event(1, direction.sign())?,
-        swipe.event(4, direction.sign())?,
+        swipe.event(1, direction.sign(), 0.0)?,
+        swipe.event(4, direction.sign(), direction.sign() * 9999.0)?,
     ])
 }
 
@@ -576,7 +645,7 @@ fn hid_slide_events(
         .map(|frame| {
             Some((
                 frame.at,
-                swipe.event(slide_phase(frame.phase), frame.progress)?,
+                swipe.event(slide_phase(frame.phase), frame.progress, frame.velocity)?,
             ))
         })
         .collect()
@@ -589,6 +658,7 @@ fn dock_swipe_hid_event(
     class: &AnyClass,
     phase: u32,
     progress: f64,
+    speed: f64,
 ) -> Option<Retained<AnyObject>> {
     let hid = hid_event(class, HID_TYPE_DOCK_SWIPE)?;
     // SAFETY: private `HIDEvent` setters taking (u32), (NSInteger, u32),
@@ -602,7 +672,6 @@ fn dock_swipe_hid_event(
         let _: () = msg_send![&*hid, setDoubleValue: progress, forField: HID_FIELD_PROGRESS];
         if phase == 4 {
             let velocity = hid_event(class, HID_TYPE_VELOCITY)?;
-            let speed = progress.signum() * 9999.0;
             let _: () =
                 msg_send![&*velocity, setDoubleValue: speed, forField: HID_FIELD_VELOCITY_X];
             let _: () =

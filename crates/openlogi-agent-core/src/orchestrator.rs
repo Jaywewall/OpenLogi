@@ -2636,10 +2636,13 @@ struct LightWrite {
 
 /// How Previous and Next Desktop switch under `settings`.
 fn desktop_switch(settings: &AppSettings) -> openlogi_inject::DesktopSwitch {
-    if settings.animate_desktop_switch {
-        openlogi_inject::DesktopSwitch::Animated
-    } else {
-        openlogi_inject::DesktopSwitch::Instant
+    match (
+        settings.animate_desktop_switch,
+        settings.quick_desktop_switch,
+    ) {
+        (_, true) => openlogi_inject::DesktopSwitch::Quick,
+        (true, false) => openlogi_inject::DesktopSwitch::Animated,
+        (false, false) => openlogi_inject::DesktopSwitch::Instant,
     }
 }
 

@@ -506,6 +506,10 @@ pub enum DesktopSwitch {
     /// Space shortcut for the Dock's own slide, or posts swipe frames when
     /// that shortcut is off. Elsewhere this switches like [`Self::Instant`].
     Animated,
+    /// Slide over in about a fifth of a second, drawn at 120 frames a second,
+    /// even when the Space shortcut is on. A press during a slide waits for
+    /// it to land. Elsewhere this switches like [`Self::Instant`].
+    Quick,
 }
 
 /// Choose how later [`Action::PreviousDesktop`] and [`Action::NextDesktop`]

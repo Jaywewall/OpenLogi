@@ -466,3 +466,21 @@ fn a_late_wakeup_delays_only_the_frames_already_due() {
     assert_eq!(order, (0..frames.len()).collect::<Vec<_>>());
     assert_eq!(out.sleeps, frames.len() - 3);
 }
+
+#[test]
+fn a_quick_slide_covers_one_desktop_and_lets_go_gently() {
+    for (direction, spaces, span) in [
+        (Direction::Next, 2, 2.0),
+        (Direction::Previous, 5, -1.25),
+        (Direction::Next, 1, 2.0),
+    ] {
+        let frames = quick_slide(direction, spaces);
+        let (release, moving) = frames.split_last().expect("a slide has frames");
+        assert_eq!(moving[0].phase, SlidePhase::Began);
+        assert!(moving[1..].iter().all(|f| f.phase == SlidePhase::Changed));
+        assert_eq!(release.phase, SlidePhase::Ended);
+        assert!((release.progress - span).abs() < 1e-9);
+        assert!(release.velocity.abs() < 100.0);
+        assert!(release.at <= QUICK_SLIDE + QUICK_PERIOD);
+    }
+}

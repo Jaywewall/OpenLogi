@@ -54,7 +54,9 @@ pub(super) fn general_page(
     // Only macOS animates a desktop switch, so only macOS shows the switch.
     // `cfg!` keeps the item and its setter compiled, and used, everywhere.
     let group = if cfg!(target_os = "macos") {
-        group.item(animate_desktop_switch_item())
+        group
+            .item(quick_desktop_switch_item())
+            .item(animate_desktop_switch_item())
     } else {
         group
     };
@@ -175,6 +177,20 @@ fn animate_desktop_switch_item() -> SettingItem {
         ),
     )
     .description(tr!("app.animate_desktop_switch_description"))
+}
+
+/// The switch for OpenLogi's own short desktop slide.
+fn quick_desktop_switch_item() -> SettingItem {
+    SettingItem::new(
+        tr!("app.quick_desktop_switch"),
+        SettingField::switch(
+            |cx| AppState::try_read(cx).is_some_and(|s| s.app_settings().quick_desktop_switch),
+            |enabled, cx| {
+                AppState::apply(cx, |state| state.commit_quick_desktop_switch(enabled));
+            },
+        ),
+    )
+    .description(tr!("app.quick_desktop_switch_description"))
 }
 
 /// The switch for the overlay's low-battery notices.

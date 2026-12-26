@@ -50,6 +50,7 @@ objc2-core-foundation = { workspace = true, features = ["std", "CFArray", "CFStr
 block2 = { workspace = true }
 dispatch2 = { workspace = true }
 mach2 = "0.5"
+libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { workspace = true, features = [

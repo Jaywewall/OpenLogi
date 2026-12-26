@@ -316,6 +316,10 @@ pub struct AppSettings {
     /// Logi Options+; off switches instantly. Only macOS reads it.
     #[serde(default = "default_true")]
     pub animate_desktop_switch: bool,
+    /// Whether a desktop switch uses OpenLogi's own short slide, whatever
+    /// `animate_desktop_switch` says. On by default; only macOS reads it.
+    #[serde(default = "default_true")]
+    pub quick_desktop_switch: bool,
 }
 
 const SENSITIVITY_MIN: u8 = 1;
@@ -523,6 +527,7 @@ impl Default for AppSettings {
             low_battery_notifications: true,
             lock_key_notifications: true,
             animate_desktop_switch: true,
+            quick_desktop_switch: true,
         }
     }
 }

@@ -427,6 +427,17 @@ impl AppState {
         self.persist_and_reload("desktop switch animation setting");
         StateEvent::SettingsChanged.into()
     }
+
+    /// Persist whether animated desktop switches use the short slide.
+    pub fn commit_quick_desktop_switch(&mut self, enabled: bool) -> StateEvents {
+        if self.config.app_settings.quick_desktop_switch == enabled {
+            return StateEvent::SettingsChanged.into();
+        }
+        self.config
+            .edit(|config| config.app_settings.quick_desktop_switch = enabled);
+        self.persist_and_reload("desktop switch animation setting");
+        StateEvent::SettingsChanged.into()
+    }
     /// Set traditional vertical mouse-wheel sensitivity and persist it. The
     /// agent publishes the value to its scroll worker on config reload. An
     /// already-set value writes nothing and is still reported; disk failures

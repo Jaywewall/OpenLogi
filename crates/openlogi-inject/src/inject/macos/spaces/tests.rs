@@ -193,6 +193,7 @@ fn slide_frames_carry_progress_phase_and_an_exit_velocity_on_end() {
         let frame = SlideFrame {
             phase,
             progress: -0.25,
+            velocity: -9999.0,
             at: Duration::ZERO,
         };
         let event = slide_event(frame).expect("CGEvent allocation");
@@ -228,7 +229,7 @@ fn slide_frames_carry_progress_phase_and_an_exit_velocity_on_end() {
 fn an_instant_switch_keeps_its_two_frames() {
     for direction in [Direction::Previous, Direction::Next] {
         let output =
-            Output::prepare(DesktopSwitch::Instant, direction).expect("CGEvent allocation");
+            Output::prepare(DesktopSwitch::Instant, direction, 2).expect("CGEvent allocation");
         assert!(matches!(output, Output::Instant(_)), "{direction:?}");
     }
 }
@@ -244,6 +245,8 @@ fn the_host_choice_decides_how_the_next_switch_posts() {
     );
     set_desktop_switch(DesktopSwitch::Animated);
     assert_eq!(desktop_switch(), DesktopSwitch::Animated);
+    set_desktop_switch(DesktopSwitch::Quick);
+    assert_eq!(desktop_switch(), DesktopSwitch::Quick);
     set_desktop_switch(DesktopSwitch::Instant);
     assert_eq!(desktop_switch(), DesktopSwitch::Instant);
 }
@@ -255,7 +258,7 @@ fn an_animated_switch_prepares_every_slide_frame_with_its_time() {
     // either way the switch carries every frame.
     for direction in [Direction::Previous, Direction::Next] {
         let output =
-            Output::prepare(DesktopSwitch::Animated, direction).expect("CGEvent allocation");
+            Output::prepare(DesktopSwitch::Animated, direction, 2).expect("CGEvent allocation");
         let frames = match output {
             Output::Slide(frames) => frames,
             Output::Shortcut { fallback, .. } => fallback,
