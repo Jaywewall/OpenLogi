@@ -192,7 +192,12 @@ impl CameraPreview {
     /// permission starts as soon as access is granted.
     pub fn set_target(&mut self, target: Option<String>, cx: &mut Context<Self>) {
         if target.as_deref() == self.lifecycle.target() {
-            if self.capture.access_granted() && self.start_deferred_stream(cx) {
+            // Asking macOS takes about 25 ms, and this runs every frame of every
+            // page, so ask only while a stream waits for the answer.
+            if matches!(self.lifecycle, PreviewLifecycle::AwaitingAccess(_))
+                && self.capture.access_granted()
+                && self.start_deferred_stream(cx)
+            {
                 cx.notify();
             }
             return;
