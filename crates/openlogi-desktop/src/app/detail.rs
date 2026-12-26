@@ -37,6 +37,7 @@ use crate::features::lighting::visual as light_visual;
 use crate::features::mouse::view::MouseModelView;
 use crate::features::pointer::dpi::DpiPanel;
 use crate::features::pointer::momentum::{MomentumPanel, confirm_turning_off_with_smooth_wheel};
+use crate::features::pointer::scroll_feel::ScrollFeelPanel;
 use crate::features::pointer::smartshift::SmartShiftPanel;
 use crate::features::profiles::{
     AppCatalogPicker, ProfileIconCache, action_ring_profile_scope_bar, button_profile_scope_bar,
@@ -110,6 +111,7 @@ pub(super) struct DetailPanels<'a> {
     pub disable_keys_panel: &'a gpui::Entity<DisableKeysPanel>,
     pub dpi_panel: &'a gpui::Entity<DpiPanel>,
     pub smartshift_panel: &'a gpui::Entity<SmartShiftPanel>,
+    pub scroll_feel_panel: &'a gpui::Entity<ScrollFeelPanel>,
     pub momentum_panel: &'a gpui::Entity<MomentumPanel>,
     pub lighting_panel: &'a gpui::Entity<LightingPanel>,
     pub camera_preview: &'a gpui::Entity<CameraPreview>,
@@ -145,8 +147,9 @@ pub(super) fn detail_content(
         DetailTab::Keys => {
             keys_tab(panels.keyboard_model, profile_icons, app_catalog, cx).into_any_element()
         }
-        DetailTab::Pointer => pointer_tab(
-            panels.dpi_panel,
+        DetailTab::Pointer => pointer_tab(panels.dpi_panel, cx).into_any_element(),
+        DetailTab::Scrolling => scrolling_tab(
+            panels.scroll_feel_panel,
             panels.smartshift_panel,
             panels.momentum_panel,
             cx,
@@ -275,6 +278,7 @@ fn detail_tab_icon(tab: DetailTab) -> &'static str {
         DetailTab::ActionsRing => "action-icons/layout-grid.svg",
         DetailTab::Keys => "action-icons/keyboard.svg",
         DetailTab::Pointer => "action-icons/gauge.svg",
+        DetailTab::Scrolling => "action-icons/mouse.svg",
         DetailTab::Lighting | DetailTab::Light => "action-icons/palette.svg",
         DetailTab::Camera => "action-icons/camera.svg",
         DetailTab::Audio => AUDIO_ICON,
@@ -422,17 +426,9 @@ fn action_ring_tab(
         ))
 }
 
-/// Pointer tab: the DPI panel, the SmartShift wheel controls, and the
-/// scroll-wheel preferences, each in a titled card, then momentum scrolling
-/// across the bottom. Use a responsive two-column grid that still fits the
-/// window's 720 px minimum width, so these short controls don't force a
-/// vertical scroll.
-fn pointer_tab(
-    dpi_panel: &gpui::Entity<DpiPanel>,
-    smartshift_panel: &gpui::Entity<SmartShiftPanel>,
-    momentum_panel: &gpui::Entity<MomentumPanel>,
-    cx: &mut Context<AppView>,
-) -> impl IntoElement {
+/// Pointer tab: the DPI panel beside the onboard-memory card, where there is
+/// one.
+fn pointer_tab(dpi_panel: &gpui::Entity<DpiPanel>, cx: &mut Context<AppView>) -> impl IntoElement {
     let pal = theme::palette(cx);
     tab_body(
         DetailTab::Pointer,
@@ -450,6 +446,34 @@ fn pointer_tab(
                 )
                 .fill(),
             ))
+            .children(onboard_card(pal, cx).map(pointer_grid_card)),
+    )
+}
+
+/// Scrolling tab: the scroll feel across the top, then SmartShift beside the
+/// wheel's own settings. Momentum scrolling follows while OpenLogi's settings
+/// are in charge; the device's own feel takes no part in it.
+fn scrolling_tab(
+    scroll_feel_panel: &gpui::Entity<ScrollFeelPanel>,
+    smartshift_panel: &gpui::Entity<SmartShiftPanel>,
+    momentum_panel: &gpui::Entity<MomentumPanel>,
+    cx: &mut Context<AppView>,
+) -> impl IntoElement {
+    let pal = theme::palette(cx);
+    let own_feel = AppState::try_read(cx).is_some_and(AppState::current_scrolls_own_way);
+    tab_body(
+        DetailTab::Scrolling,
+        ContentWidth::Large,
+        h_flex()
+            .w_full()
+            .items_stretch()
+            .gap_4()
+            .flex_wrap()
+            .child(div().w_full().child(PanelCard::new(
+                tr!("pointer.scroll_feel"),
+                Icon::empty().path("action-icons/gauge.svg"),
+                scroll_feel_panel.clone().into_any_element(),
+            )))
             .child(pointer_grid_card(
                 PanelCard::new(
                     tr!("pointer.smartshift"),
@@ -462,15 +486,16 @@ fn pointer_tab(
                 div()
                     .min_w(POINTER_CARD_MIN_W)
                     .flex_1()
-                    .child(scrolling_card(pal, cx)),
+                    .child(scrolling_card(pal, own_feel, cx)),
             )
-            .children(onboard_card(pal, cx).map(pointer_grid_card))
-            // Full width, so it always starts its own row at the bottom.
-            .child(div().w_full().child(PanelCard::new(
-                tr!("pointer.momentum_title"),
-                Icon::empty().path("action-icons/mouse.svg"),
-                momentum_panel.clone().into_any_element(),
-            ))),
+            .when(!own_feel, |cards| {
+                // Full width, so it always starts its own row at the bottom.
+                cards.child(div().w_full().child(PanelCard::new(
+                    tr!("pointer.momentum_title"),
+                    Icon::empty().path("action-icons/mouse.svg"),
+                    momentum_panel.clone().into_any_element(),
+                )))
+            }),
     )
 }
 
@@ -643,7 +668,7 @@ fn inversion_description(supported: bool, is_software: bool) -> gpui::SharedStri
 /// Scrolling card: per-device inversion, wheel-resolution and smooth-wheel controls.
 /// Pure config — no hardware read — so it is a plain settings block rather than
 /// an `Entity` panel like DPI / SmartShift.
-fn scrolling_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
+fn scrolling_card(pal: Palette, own_feel: bool, cx: &mut Context<AppView>) -> impl IntoElement {
     let ScrollingFacts {
         inverted,
         inversion_supported,
@@ -737,8 +762,12 @@ fn scrolling_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
         v_flex()
             .gap_4()
             .child(inversion_row)
-            .child(resolution_row)
-            .child(smooth_wheel_row(pal, smooth_wheel, hires)),
+            // The device's own feel takes over the wheel, so neither the
+            // resolution nor smoothing has an effect under it.
+            .when(!own_feel, |card| {
+                card.child(resolution_row)
+                    .child(smooth_wheel_row(pal, smooth_wheel, hires))
+            }),
     )
 }
 

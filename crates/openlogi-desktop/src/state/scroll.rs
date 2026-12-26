@@ -2,7 +2,7 @@
 
 use tracing::debug;
 
-use openlogi_core::config::{Config, MomentumScrolling};
+use openlogi_core::config::{Config, MomentumScrolling, ScrollCurve};
 
 use crate::state::devices::DeviceRecord;
 
@@ -151,6 +151,22 @@ impl AppState {
             .is_some_and(|key| self.config.smooth_wheel(key))
     }
 
+    /// The active device's own scroll feel; the default one without a
+    /// persistent device.
+    #[must_use]
+    pub fn current_wheel_curve(&self) -> ScrollCurve {
+        self.current_record()
+            .and_then(DeviceRecord::persistent_config_key)
+            .map_or_else(ScrollCurve::default, |key| self.config.wheel_curve(key))
+    }
+
+    /// Whether the active device scrolls with its own feel rather than
+    /// OpenLogi's scroll settings: it is on, and this link can deliver it.
+    #[must_use]
+    pub fn current_scrolls_own_way(&self) -> bool {
+        self.current_wheel_curve().enabled && self.current_hires_wheel_supported()
+    }
+
     /// The active device's effective momentum-scrolling settings: its own,
     /// else Settings → General's, which also answer when no persistent device
     /// is selected.
@@ -213,6 +229,27 @@ impl AppState {
         self.config
             .edit(|config| config.set_smooth_wheel(&key, enabled));
         self.persist_and_reload("smooth wheel");
+        events
+    }
+
+    /// Replace the active device's own scroll feel, persist it, and reload the
+    /// agent. Committing the current value saves and reloads nothing.
+    pub fn commit_wheel_curve(&mut self, curve: ScrollCurve) -> StateEvents {
+        let events = self.for_current_device(StateEvent::DeviceConfigChanged);
+        let Some(key) = self
+            .current_record()
+            .and_then(DeviceRecord::persistent_config_key)
+            .map(str::to_string)
+        else {
+            debug!("no persistent device key — scroll-feel change ignored");
+            return events;
+        };
+        if self.config.wheel_curve(&key) == curve {
+            return events;
+        }
+        self.config
+            .edit(|config| config.set_wheel_curve(&key, curve));
+        self.persist_and_reload("scroll feel");
         events
     }
 

@@ -101,12 +101,12 @@ fn contributed_corpus_projects_identity_battery_capabilities_and_detail_tabs() {
 /// The detail tabs reviewed for each contributed profile's devices.
 fn reviewed_detail_tabs(id: &str) -> Vec<DetailTab> {
     match id {
-        // The MX Ergo has no DPI or wheel feature. Its Pointer tab carries
+        // The MX Ergo has no DPI or wheel feature. Its Scrolling tab carries
         // the software scroll inversion, which Windows does not have.
         "mx-ergo-001" if openlogi_hook::SOFTWARE_SCROLL_INVERSION => vec![
             DetailTab::Buttons,
             DetailTab::ActionsRing,
-            DetailTab::Pointer,
+            DetailTab::Scrolling,
             DetailTab::Device,
         ],
         "mx-ergo-001" => vec![
@@ -119,11 +119,17 @@ fn reviewed_detail_tabs(id: &str) -> Vec<DetailTab> {
             DetailTab::Buttons,
             DetailTab::ActionsRing,
             DetailTab::Pointer,
+            DetailTab::Scrolling,
             DetailTab::Device,
         ],
         // The G604 exposes pointer and lighting capabilities, but no mapped
         // reprogrammable controls yet.
-        "g604-001" => vec![DetailTab::Pointer, DetailTab::Lighting, DetailTab::Device],
+        "g604-001" => vec![
+            DetailTab::Pointer,
+            DetailTab::Scrolling,
+            DetailTab::Lighting,
+            DetailTab::Device,
+        ],
         // A keyboard with HID++ controls and no pointer sensor gets Keys and
         // the ring editor. Its Fn lock, OS layout, backlight, Easy-Switch, and
         // disabled-key settings are cards on the Device tab, not extra tabs.
@@ -144,6 +150,7 @@ fn reviewed_detail_tabs(id: &str) -> Vec<DetailTab> {
         "g305-001" => vec![
             DetailTab::Buttons,
             DetailTab::Pointer,
+            DetailTab::Scrolling,
             DetailTab::Lighting,
             DetailTab::Device,
         ],
@@ -160,7 +167,12 @@ fn reviewed_detail_tabs(id: &str) -> Vec<DetailTab> {
         // The G502 X has no 0x1b04, but its 0x8100/0x8110 gaming tables give
         // it the Buttons panel (the OS hook remaps middle, back and forward)
         // and, being a gaming mouse, no ring. Its DPI feature adds Pointer.
-        "g502-x-lightspeed-001" => vec![DetailTab::Buttons, DetailTab::Pointer, DetailTab::Device],
+        "g502-x-lightspeed-001" => vec![
+            DetailTab::Buttons,
+            DetailTab::Pointer,
+            DetailTab::Scrolling,
+            DetailTab::Device,
+        ],
         // The PRO keyboard has the G512's 0x8070/0x8080 lighting pair but no
         // 0x1b04, so it has no HID++ controls for a Keys tab. Once its asset
         // depot is downloaded, Keys (the OS-hook F-row) and the ring follow.

@@ -27,6 +27,7 @@ use crate::features::lighting::standalone::LightPanel;
 use crate::features::mouse::view::MouseModelView;
 use crate::features::pointer::dpi::DpiPanel;
 use crate::features::pointer::momentum::{MomentumPanel, MomentumScope};
+use crate::features::pointer::scroll_feel::ScrollFeelPanel;
 use crate::features::pointer::smartshift::SmartShiftPanel;
 use crate::features::profiles::{AppCatalogPicker, ProfileIconCache};
 use crate::services::assets::user_cache_root;
@@ -83,6 +84,8 @@ enum DetailTab {
     Keys,
     /// Pointer tuning — DPI and presets.
     Pointer,
+    /// Wheel feel, SmartShift and scroll direction.
+    Scrolling,
     /// RGB lighting — color, brightness, on/off.
     Lighting,
     /// Live webcam preview (UVC cameras only).
@@ -175,13 +178,12 @@ impl DetailTab {
         let has_software_scroll = openlogi_hook::SOFTWARE_SCROLL_INVERSION
             && record.capabilities.is_some()
             && matches!(record.kind, DeviceKind::Mouse | DeviceKind::Trackball);
-        if caps.pointer
-            || caps.pointer_scaling
-            || caps.scroll_inversion
-            || caps.hires_wheel
-            || has_software_scroll
-        {
+        let has_pointer = caps.pointer || caps.pointer_scaling;
+        if has_pointer {
             tabs.push(Self::Pointer);
+        }
+        if has_pointer || caps.scroll_inversion || caps.hires_wheel || has_software_scroll {
+            tabs.push(Self::Scrolling);
         }
         if caps.lighting {
             tabs.push(Self::Lighting);
@@ -213,6 +215,7 @@ impl DetailTab {
             // binds globally, and a profile selector there would mislead.
             Self::Keys => state.current_keypad().is_some(),
             Self::Pointer
+            | Self::Scrolling
             | Self::Lighting
             | Self::Camera
             | Self::Light
@@ -227,6 +230,7 @@ impl DetailTab {
             Self::ActionsRing => tr!("action_ring.actions_ring"),
             Self::Keys => tr!("device.keys"),
             Self::Pointer => tr!("device.pointer"),
+            Self::Scrolling => tr!("pointer.scrolling"),
             Self::Lighting | Self::Light => tr!("device.lighting"),
             Self::Camera => tr!("camera.camera"),
             Self::Audio => tr!("device.audio"),
@@ -245,6 +249,7 @@ pub struct AppView {
     disable_keys_panel: Entity<DisableKeysPanel>,
     dpi_panel: Entity<DpiPanel>,
     smartshift_panel: Entity<SmartShiftPanel>,
+    scroll_feel_panel: Entity<ScrollFeelPanel>,
     momentum_panel: Entity<MomentumPanel>,
     lighting_panel: Entity<LightingPanel>,
     camera_preview: Entity<CameraPreview>,
@@ -338,6 +343,7 @@ impl AppView {
         let disable_keys_panel = cx.new(DisableKeysPanel::new);
         let dpi_panel = cx.new(DpiPanel::new);
         let smartshift_panel = cx.new(SmartShiftPanel::new);
+        let scroll_feel_panel = cx.new(ScrollFeelPanel::new);
         let momentum_panel = cx.new(|cx| MomentumPanel::new(MomentumScope::SelectedDevice, cx));
         let lighting_panel = cx.new(|cx| LightingPanel::new(window, cx));
         let camera_preview = cx.new(CameraPreview::new);
@@ -364,6 +370,7 @@ impl AppView {
             disable_keys_panel,
             dpi_panel,
             smartshift_panel,
+            scroll_feel_panel,
             momentum_panel,
             lighting_panel,
             camera_preview,
@@ -423,7 +430,7 @@ impl AppView {
             }
             StateEvent::DeviceConfigChanged(key) => {
                 on_home
-                    || (matches!(self.active_tab, DetailTab::Pointer | DetailTab::Device)
+                    || (matches!(self.active_tab, DetailTab::Scrolling | DetailTab::Device)
                         && is_current(key))
             }
             StateEvent::OnboardChanged(key) => {
@@ -786,6 +793,7 @@ impl AppView {
                         disable_keys_panel: &self.disable_keys_panel,
                         dpi_panel: &self.dpi_panel,
                         smartshift_panel: &self.smartshift_panel,
+                        scroll_feel_panel: &self.scroll_feel_panel,
                         momentum_panel: &self.momentum_panel,
                         lighting_panel: &self.lighting_panel,
                         camera_preview: &self.camera_preview,

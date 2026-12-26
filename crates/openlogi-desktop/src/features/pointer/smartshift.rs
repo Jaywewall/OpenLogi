@@ -206,7 +206,9 @@ impl SmartShiftPanel {
         .disabled(!sensitivity_enabled);
 
         let torque_row = self.torque_row(status, ratchet, window, cx);
-        let wheel_row = self.wheel_sensitivity_row(window, cx);
+        // The device's own scroll feel has its own thumb-wheel speed.
+        let own_feel = AppState::try_read(cx).is_some_and(AppState::current_scrolls_own_way);
+        let wheel_row = (!own_feel).then(|| self.wheel_sensitivity_row(window, cx));
         let permanent_row = permanent_row(permanent, ratchet, restore_threshold, status, pal);
 
         v_flex()
@@ -216,7 +218,7 @@ impl SmartShiftPanel {
             .child(sensitivity_row)
             .children(torque_row)
             .child(permanent_row)
-            .child(wheel_row)
+            .children(wheel_row)
     }
 }
 

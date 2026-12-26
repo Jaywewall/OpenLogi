@@ -230,11 +230,11 @@ fn open_device_detail(
     (app_view, cx)
 }
 
-/// The Pointer tab's Scrolling card carries the smooth-wheel switch, shows the
+/// The Scrolling tab carries the smooth-wheel switch, shows the
 /// saved setting (a smooth wheel turned on earlier switches off) and knows this
 /// link has `0x2121` (so it switches back on).
 #[gpui::test]
-fn the_pointer_tab_offers_the_smooth_wheel(cx: &mut gpui::TestAppContext) {
+fn the_scrolling_tab_offers_the_smooth_wheel(cx: &mut gpui::TestAppContext) {
     use gpui::{Modifiers, px, size};
 
     use crate::services::i18n::LOCALE_LOCK;
@@ -250,11 +250,18 @@ fn the_pointer_tab_offers_the_smooth_wheel(cx: &mut gpui::TestAppContext) {
         .hires_wheel = true;
     let mut config = openlogi_core::config::Config::ephemeral();
     config.set_smooth_wheel(KNOWN_MOUSE_KEY, true);
+    config.set_wheel_curve(
+        KNOWN_MOUSE_KEY,
+        openlogi_core::config::ScrollCurve {
+            enabled: false,
+            ..Default::default()
+        },
+    );
     let (app_view, cx) = open_device_detail(cx, inventory, config);
     cx.simulate_resize(size(px(1280.), px(900.)));
     cx.update(|window, cx| {
         app_view.update(cx, |view, cx| {
-            view.active_tab = DetailTab::Pointer;
+            view.active_tab = DetailTab::Scrolling;
             cx.notify();
         });
         window.draw(cx).clear(cx);
@@ -282,9 +289,59 @@ fn the_pointer_tab_offers_the_smooth_wheel(cx: &mut gpui::TestAppContext) {
     );
 }
 
+/// The Scrolling tab opens on the mouse's own feel, and the switch hands the
+/// wheel to OpenLogi's settings and back without losing the tuned speed.
+#[gpui::test]
+fn the_scroll_feel_switch_keeps_the_tuned_speed(cx: &mut gpui::TestAppContext) {
+    use gpui::{Modifiers, px, size};
+
+    use crate::services::i18n::LOCALE_LOCK;
+    use crate::state::AppState;
+    use crate::state::tests::{KNOWN_MOUSE_KEY, direct_inventory};
+
+    let _locale = LOCALE_LOCK.lock().unwrap();
+    let mut inventory = direct_inventory([0xa3, 0x93, 0xca, 0xe0]);
+    inventory.paired[0]
+        .capabilities
+        .as_mut()
+        .expect("the fixture mouse has capabilities")
+        .hires_wheel = true;
+    let mut config = openlogi_core::config::Config::ephemeral();
+    config.set_wheel_curve(
+        KNOWN_MOUSE_KEY,
+        openlogi_core::config::ScrollCurve {
+            speed: 140,
+            ..Default::default()
+        },
+    );
+    let (app_view, cx) = open_device_detail(cx, inventory, config);
+    cx.simulate_resize(size(px(1280.), px(900.)));
+    cx.update(|window, cx| {
+        app_view.update(cx, |view, cx| {
+            view.active_tab = DetailTab::Scrolling;
+            cx.notify();
+        });
+        window.draw(cx).clear(cx);
+    });
+    assert!(cx.debug_bounds("smooth-wheel-row-control").is_none());
+
+    for (choice, own) in [("scroll-feel-openlogi", false), ("scroll-feel-mine", true)] {
+        let button = cx.debug_bounds(choice).expect("the switch is drawn");
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let curve = AppState::try_read(cx)
+                .expect("state is installed")
+                .current_wheel_curve();
+            assert_eq!((curve.enabled, curve.speed), (own, 140));
+        });
+        assert_eq!(cx.debug_bounds("smooth-wheel-row-control").is_none(), own);
+    }
+}
+
 /// Each detail tab opens at its top. One call site builds every tab's
 /// scrolling body, so with a shared scroll position the Actions Ring opened
-/// as far down as the Pointer tab had been scrolled, its title hidden under
+/// as far down as the Scrolling tab had been scrolled, its title hidden under
 /// the profile bar.
 #[gpui::test]
 fn a_tab_opens_at_its_top_after_another_tab_scrolled(cx: &mut gpui::TestAppContext) {
@@ -311,7 +368,7 @@ fn a_tab_opens_at_its_top_after_another_tab_scrolled(cx: &mut gpui::TestAppConte
     };
 
     let ring_top = open_tab(cx, "detail-navigation-ActionsRing").top();
-    let pointer = open_tab(cx, "detail-navigation-Pointer");
+    let pointer = open_tab(cx, "detail-navigation-Scrolling");
     cx.simulate_event(ScrollEvent {
         position: point(pointer.left() + px(8.), px(300.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-5000.))),
@@ -320,10 +377,10 @@ fn a_tab_opens_at_its_top_after_another_tab_scrolled(cx: &mut gpui::TestAppConte
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let scrolled = cx
         .debug_bounds("detail-tab-body")
-        .expect("the Pointer tab still shows");
+        .expect("the Scrolling tab still shows");
     assert!(
         scrolled.top() < pointer.top(),
-        "the Pointer tab scrolled: {scrolled:?} from {pointer:?}"
+        "the Scrolling tab scrolled: {scrolled:?} from {pointer:?}"
     );
 
     assert_eq!(
@@ -1370,7 +1427,7 @@ fn tabs_follow_capabilities_not_kind() {
 }
 
 #[test]
-fn trackball_with_software_scroll_shows_pointer_tab() {
+fn trackball_with_software_scroll_shows_scrolling_tab() {
     let caps = Some(Capabilities {
         buttons: true,
         pointer: false,
@@ -1382,14 +1439,14 @@ fn trackball_with_software_scroll_shows_pointer_tab() {
     });
     let tabs = DetailTab::tabs_for(&record(DeviceKind::Trackball, caps));
     if openlogi_hook::SOFTWARE_SCROLL_INVERSION {
-        assert!(tabs.contains(&DetailTab::Pointer));
+        assert!(tabs.contains(&DetailTab::Scrolling));
     } else {
-        assert!(!tabs.contains(&DetailTab::Pointer));
+        assert!(!tabs.contains(&DetailTab::Scrolling));
     }
 }
 
 #[test]
-fn wheel_controls_show_pointer_tab_without_adjustable_dpi() {
+fn wheel_controls_show_scrolling_tab_without_adjustable_dpi() {
     for caps in [
         Capabilities {
             scroll_inversion: true,
@@ -1402,7 +1459,7 @@ fn wheel_controls_show_pointer_tab_without_adjustable_dpi() {
     ] {
         assert!(
             DetailTab::tabs_for(&record(DeviceKind::Mouse, Some(caps)))
-                .contains(&DetailTab::Pointer)
+                .contains(&DetailTab::Scrolling)
         );
     }
 }
