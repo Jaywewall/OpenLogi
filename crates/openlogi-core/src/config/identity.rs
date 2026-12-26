@@ -310,6 +310,9 @@ pub(super) fn fold(device: &mut DeviceConfig, mut legacy: DeviceConfig, route_ke
     // `smooth_wheel` is a bare opt-in with no per-link slot: for the same
     // reason only a legacy `true` is evidence of a choice, so it carries over.
     device.smooth_wheel |= legacy.smooth_wheel;
+    if device.wheel_curve.is_default() {
+        device.wheel_curve = legacy.wheel_curve;
+    }
     // Handing the G-keys to OpenLogi is the same kind of bare opt-in.
     if legacy.g_key_owner == GKeyOwner::OpenLogi {
         device.g_key_owner = GKeyOwner::OpenLogi;

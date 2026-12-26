@@ -273,16 +273,25 @@ impl InputDispatcher {
                 delta,
                 per_notch,
             } => self.dispatch_held_wheel(session, plan, button, delta, per_notch),
-            CapturedInput::MainWheel { delta, per_notch } => self.outputs.post_main_wheel_scroll(
-                session,
-                main_wheel_scroll(
+            CapturedInput::MainWheel { delta, per_notch } => {
+                let scroll = main_wheel_scroll(
                     delta,
                     per_notch,
                     plan.invert_wheel,
                     openlogi_inject::natural_scrolling(),
-                ),
-                plan.momentum.resolve(),
-            ),
+                );
+                let curved = plan.wheel_curve.enabled
+                    && self.outputs.scroll.try_hidpp_curved_main(
+                        session,
+                        scroll,
+                        per_notch,
+                        plan.wheel_curve,
+                    );
+                if !curved {
+                    self.outputs
+                        .post_main_wheel_scroll(session, scroll, plan.momentum.resolve());
+                }
+            }
             CapturedInput::Interrupted => self.cancel_session(session),
             CapturedInput::HostModeEntered => self.outputs.actions.host_mode_entered(key),
             CapturedInput::ButtonDiverted(_) => {
@@ -370,7 +379,16 @@ impl InputDispatcher {
             WheelOutput::Idle => {}
             WheelOutput::Scroll(delta) => {
                 debug!(key, ?button, action = %action.label(), ?delta, "thumb wheel → scroll");
-                self.outputs.post_scroll(session, delta);
+                if plan.wheel_curve.enabled {
+                    self.outputs.post_curved_thumb_scroll(
+                        session,
+                        delta,
+                        configuration.sensitivity,
+                        plan.wheel_curve,
+                    );
+                } else {
+                    self.outputs.post_scroll(session, delta);
+                }
             }
             WheelOutput::FireAction(repeats) => {
                 debug!(key, ?button, action = %action.label(), repeats, "thumb wheel → action");

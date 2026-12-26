@@ -17,6 +17,7 @@
 //! arriving. A finger stopping the wheel ends the motion at once.
 //! Off, the wheel eases exactly as any other wheel does.
 
+mod curve;
 mod free_spin;
 mod glide;
 mod reverse_lock;
@@ -34,6 +35,7 @@ use openlogi_core::config::MomentumParams;
 use openlogi_core::scroll::ScrollDelta;
 use openlogi_inject::SmoothScrollPhase;
 
+use self::curve::{CurveTuning, WheelCurve};
 use self::free_spin::{FreeSpinDetector, WheelPhase};
 use self::reverse_lock::{Admit, ReverseLock};
 use self::velocity::Velocity;
@@ -476,6 +478,8 @@ struct ScrollEngine {
     /// Smoothed main wheels under momentum scrolling, each with its device's
     /// settings, its free-spin detector and, while it glides, its glide.
     wheels: HashMap<ScrollSource, WheelState>,
+    /// Wheels on the speed curve, each with its running speed.
+    curves: HashMap<ScrollSource, WheelCurve>,
     /// Keep Windows wheel output tied to physical reports. The glide tracks
     /// the boost without posting a second stream of fractional wheel events.
     report_driven_momentum: bool,
@@ -709,6 +713,34 @@ impl ScrollEngine {
         self.wheels
             .get(source)
             .map(|state| state.momentum.pixels_per_notch())
+    }
+
+    /// `steps` physical wheel steps on the speed curve as `tuning` shapes it,
+    /// posted at once.
+    fn curved_impulse(
+        &mut self,
+        source: ScrollSource,
+        steps: WheelDelta,
+        tuning: CurveTuning,
+        at: Instant,
+        emit: &mut impl FnMut(ScrollFrame),
+    ) {
+        let ScrollSource::Hidpp(_, wheel) = source else {
+            return;
+        };
+        if self.wheels.contains_key(&source)
+            || self.active.contains_key(&source)
+            || self.phased.contains_key(&source)
+        {
+            self.cancel_source(&source, emit);
+        }
+        let pixels = self.curves.entry(source).or_default().pixels_per_step(
+            wheel,
+            steps.x.abs().max(steps.y.abs()),
+            tuning,
+            at,
+        );
+        emit(ScrollFrame::step(steps.scale(pixels), 1.0));
     }
 
     /// One smoothed main-wheel impulse of `notches` raw wheel notches.
@@ -1102,6 +1134,7 @@ impl ScrollEngine {
         emit: &mut impl FnMut(ScrollFrame),
     ) {
         self.wheels.retain(|source, _| !cancelled(source));
+        self.curves.retain(|source, _| !cancelled(source));
         let before = (self.active.len(), self.phased.len());
         self.active.retain(|source, _| !cancelled(source));
         self.phased.retain(|source, _| !cancelled(source));
@@ -1113,6 +1146,7 @@ impl ScrollEngine {
 
     fn cancel_all(&mut self, emit: &mut impl FnMut(ScrollFrame)) {
         self.wheels.clear();
+        self.curves.clear();
         self.active.clear();
         self.phased.clear();
         self.output.cancel(emit);

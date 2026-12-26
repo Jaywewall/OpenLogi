@@ -77,6 +77,13 @@ fn disable_keys_reapply_distinguishes_unmanaged_empty_and_nonempty_config() {
 #[test]
 fn configured_wheel_mode_gates_resolution_and_inversion_independently() {
     let mut config = Config::default();
+    config.set_wheel_curve(
+        "a",
+        ScrollCurve {
+            enabled: false,
+            ..ScrollCurve::default()
+        },
+    );
     config.set_scroll_resolution("a", Some(ScrollResolution::Low));
     config.set_invert_scroll("a", true);
     let mut device = dev("a", 1, true);
@@ -118,6 +125,13 @@ fn configured_wheel_mode_gates_resolution_and_inversion_independently() {
 #[test]
 fn momentum_scrolling_diverts_the_wheel_in_high_resolution() {
     let mut config = Config::default();
+    config.set_wheel_curve(
+        "a",
+        ScrollCurve {
+            enabled: false,
+            ..ScrollCurve::default()
+        },
+    );
     config.set_smooth_wheel("a", true);
     let mut device = dev("a", 1, true);
     device.capabilities = Some(Capabilities {
@@ -147,6 +161,13 @@ fn momentum_scrolling_diverts_the_wheel_in_high_resolution() {
 #[test]
 fn the_main_wheel_is_diverted_only_with_every_gate_open() {
     let mut config = Config::default();
+    config.set_wheel_curve(
+        "a",
+        ScrollCurve {
+            enabled: false,
+            ..ScrollCurve::default()
+        },
+    );
     config.set_scroll_resolution("a", Some(ScrollResolution::High));
     config.set_invert_scroll("a", true);
     config.set_smooth_wheel("a", true);
@@ -206,6 +227,12 @@ fn the_main_wheel_is_diverted_only_with_every_gate_open() {
 
     config.set_smooth_wheel("a", false);
     assert_eq!(main_wheel_divert(&config, &device, true), None, "opted out");
+
+    config.set_wheel_curve("a", ScrollCurve::default());
+    assert!(
+        main_wheel_divert(&config, &device, true).is_some_and(|divert| divert.high_resolution),
+        "the speed curve needs every step"
+    );
 }
 
 /// The agent's own wheel-mode writes, the reconnect re-apply and the reload

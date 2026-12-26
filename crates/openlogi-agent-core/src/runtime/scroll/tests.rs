@@ -2356,3 +2356,33 @@ fn coast_completion_waits_for_its_final_distance_to_be_emitted() {
     assert!((distance - 2400.0).abs() < 1e-6);
     assert!(velocity.finished(end));
 }
+
+/// A device's speed stretches the curve's distance without counting as speed, and
+/// each wheel keeps its own.
+#[test]
+fn curved_wheels_scale_distance_and_stay_independent() {
+    let base = Instant::now();
+    let mut engine = ScrollEngine::default();
+    let mut roll = |source: ScrollSource, steps: WheelDelta, scale: f64| {
+        let mut frames = Vec::new();
+        for i in 0..10 {
+            let at = base + Duration::from_millis(i * 10);
+            let tuning = CurveTuning { scale, gentle: 1.0 };
+            engine.curved_impulse(source.clone(), steps, tuning, at, &mut |frame| {
+                frames.push(frame);
+            });
+        }
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.unit == FrameUnit::Pixels { per_tick: 1.0 })
+        );
+        cumulative(&frames)
+    };
+    let main = roll(hidpp_source("a", 1), wheel(0.0, -1.0), 1.0);
+    let doubled = roll(hidpp_source("b", 1), wheel(0.0, -1.0), 2.0);
+    let thumb = roll(thumb_source("a", 1), wheel(1.0, 0.0), 1.0);
+    assert!(main.y < 0.0 && main.x == 0.0);
+    assert_delta(doubled, main.scale(2.0));
+    assert!(thumb.x > main.y.abs() && thumb.y == 0.0);
+}

@@ -14,7 +14,7 @@ use crate::watchers::keyboard::KeyboardSpec;
 use openlogi_core::app::ForegroundApp;
 use openlogi_core::binding::{Action, Binding, ButtonId, GridKey};
 use openlogi_core::config::{
-    Config, DeviceConfig, DisableKey, LightSettings, LinkConfig, ScrollResolution,
+    Config, DeviceConfig, DisableKey, LightSettings, LinkConfig, ScrollCurve, ScrollResolution,
     VerticalScrollSensitivity,
 };
 use openlogi_core::device::{

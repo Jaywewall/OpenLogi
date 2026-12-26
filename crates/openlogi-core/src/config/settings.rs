@@ -642,6 +642,61 @@ impl MomentumParams {
     }
 }
 
+/// One mouse's own scroll feel: the speed-dependent wheel curve and how it is
+/// tuned. Every number is a percentage of the curve as it was fitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScrollCurve {
+    /// Whether the wheels use the curve at all; off leaves them to OpenLogi's
+    /// other scroll settings.
+    pub enabled: bool,
+    /// Main-wheel distance.
+    pub speed: u8,
+    /// How fast the main wheel must turn for its full distance; `0` always
+    /// moves the full distance.
+    pub gentle: u8,
+    /// Thumb-wheel distance.
+    pub thumb_speed: u8,
+}
+
+impl ScrollCurve {
+    /// Slowest selectable [`Self::speed`] and [`Self::thumb_speed`].
+    pub const SPEED_MIN: u8 = 25;
+    /// Fastest selectable [`Self::speed`] and [`Self::thumb_speed`].
+    pub const SPEED_MAX: u8 = 250;
+    /// Highest selectable [`Self::gentle`].
+    pub const GENTLE_MAX: u8 = 200;
+
+    /// These settings with a hand-edited value pulled into its range.
+    pub(super) fn clamped(self) -> Self {
+        Self {
+            enabled: self.enabled,
+            speed: self.speed.clamp(Self::SPEED_MIN, Self::SPEED_MAX),
+            gentle: self.gentle.min(Self::GENTLE_MAX),
+            thumb_speed: self.thumb_speed.clamp(Self::SPEED_MIN, Self::SPEED_MAX),
+        }
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes a reference"
+    )]
+    pub(super) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for ScrollCurve {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            speed: 100,
+            gentle: 100,
+            thumb_speed: 100,
+        }
+    }
+}
+
 impl MomentumScrolling {
     /// Selectable pixels per notch.
     pub const PIXELS_PER_NOTCH_MIN: u16 = 10;

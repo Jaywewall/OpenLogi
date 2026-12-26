@@ -2,16 +2,20 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::num::NonZeroU8;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use openlogi_core::config::{MomentumParams, VerticalScrollSensitivity};
+use openlogi_core::config::{
+    MomentumParams, ScrollCurve, ThumbwheelSensitivity, VerticalScrollSensitivity,
+};
 use openlogi_core::scroll::ScrollDelta;
 use tracing::warn;
 
+use super::curve::CurveTuning;
 use super::{HidppWheel, ScrollEngine, ScrollFrame, ScrollSource, WheelDelta};
 use crate::runtime::{HidppSessionId, receive_command};
 
@@ -19,6 +23,9 @@ use crate::runtime::{HidppSessionId, receive_command};
 const INPUT_QUEUE_CAPACITY: usize = 128;
 /// Bounds graceful process shutdown if platform injection stops returning.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
+/// Thumb-wheel steps in one native tick on the MX Master 4 the curve was fitted
+/// to: 120 diverted increments and 20 native ticks a revolution.
+const THUMB_STEPS_PER_TICK: f64 = 6.0;
 const SMOOTH_SCROLL_FLAG: u8 = 0x80;
 const SENSITIVITY_MASK: u8 = !SMOOTH_SCROLL_FLAG;
 
@@ -107,6 +114,12 @@ enum ScrollOutputMode {
         /// `None` while momentum scrolling is off for it.
         momentum: Option<MomentumParams>,
     },
+    /// On the speed curve, whatever the smoothing settings. The impulse counts
+    /// physical wheel steps.
+    Curved {
+        at: Instant,
+        tuning: CurveTuning,
+    },
     Direct,
 }
 
@@ -141,6 +154,7 @@ impl ScrollInput {
     /// recognizers need.
     fn output_under(&self, smoothing: bool) -> ScrollOutputMode {
         match (self.output, &self.source) {
+            (curved @ ScrollOutputMode::Curved { .. }, _) => curved,
             (
                 ScrollOutputMode::Eased {
                     at,
@@ -348,6 +362,71 @@ impl ScrollInputHandle {
                 },
             );
         if queued { Ok(()) } else { Err(scaled.into()) }
+    }
+
+    /// Queue one main-wheel report on the speed curve, tuned by
+    /// `curve`. `false` when the runtime cannot take it.
+    #[must_use]
+    pub(crate) fn try_hidpp_curved_main(
+        &self,
+        session: &HidppSessionId,
+        delta: ScrollDelta,
+        per_notch: NonZeroU8,
+        curve: ScrollCurve,
+    ) -> bool {
+        self.try_curved(
+            ScrollSource::Hidpp(session.clone(), HidppWheel::Main),
+            delta,
+            f64::from(per_notch.get()),
+            CurveTuning {
+                scale: f64::from(curve.speed) / 100.0,
+                gentle: f64::from(curve.gentle) / 100.0,
+            },
+        )
+    }
+
+    /// Queue one thumb-wheel report on the speed curve. `delta` is in ticks
+    /// `sensitivity` has already scaled; the curve takes that back out and
+    /// uses its own speed. `false` when the runtime cannot take
+    /// it.
+    #[must_use]
+    pub(crate) fn try_hidpp_curved_thumb(
+        &self,
+        session: &HidppSessionId,
+        delta: ScrollDelta,
+        sensitivity: ThumbwheelSensitivity,
+        curve: ScrollCurve,
+    ) -> bool {
+        self.try_curved(
+            ScrollSource::Hidpp(session.clone(), HidppWheel::Thumb),
+            delta,
+            THUMB_STEPS_PER_TICK / sensitivity.scroll_multiplier(),
+            CurveTuning {
+                scale: f64::from(curve.thumb_speed) / 100.0,
+                gentle: 1.0,
+            },
+        )
+    }
+
+    fn try_curved(
+        &self,
+        source: ScrollSource,
+        delta: ScrollDelta,
+        steps_per_tick: f64,
+        tuning: CurveTuning,
+    ) -> bool {
+        let Ok(ticks) = WheelDelta::try_from(delta) else {
+            return false;
+        };
+        self.accepting.load(Ordering::Acquire)
+            && self.try_enqueue(
+                source,
+                ticks.scale(steps_per_tick),
+                ScrollOutputMode::Curved {
+                    at: Instant::now(),
+                    tuning,
+                },
+            )
     }
 
     fn try_enqueue(
@@ -591,6 +670,9 @@ fn run_worker(
                             at,
                             emit_smooth,
                         );
+                    }
+                    ScrollOutputMode::Curved { at, tuning } => {
+                        engine.curved_impulse(input.source, input.impulse, tuning, at, emit_smooth);
                     }
                     ScrollOutputMode::Phased { at } => {
                         engine.phased_impulse(input.source, input.impulse, at, emit_smooth);

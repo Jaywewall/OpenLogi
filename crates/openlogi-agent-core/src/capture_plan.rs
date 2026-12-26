@@ -15,7 +15,9 @@ use openlogi_core::binding::{
     Action, Binding, ButtonId, GamingLayout, GestureDirection, default_binding,
 };
 use openlogi_core::bindings::{button_bindings_for, hidpp_gesture_maps_for, oshook_gestures_for};
-use openlogi_core::config::{Config, MomentumScrolling, OnboardMemory, ThumbwheelSensitivity};
+use openlogi_core::config::{
+    Config, MomentumScrolling, OnboardMemory, ScrollCurve, ThumbwheelSensitivity,
+};
 use openlogi_core::device_order::PhysicalDeviceKey;
 use openlogi_hid::DeviceRoute;
 use openlogi_hid::reprog_controls::DPI_MODE_SHIFT_CIDS;
@@ -82,6 +84,8 @@ pub struct DispatchPlan {
     /// or the app-wide default), carried with each report of its diverted
     /// main wheel.
     pub momentum: MomentumScrolling,
+    /// The device's own scroll feel, for both wheels.
+    pub wheel_curve: ScrollCurve,
     /// Pointer context used to select these mouse bindings; absent for the
     /// explicitly focused policy and keyboard input.
     pub(crate) pointer: Option<PointerSelection>,
@@ -312,6 +316,14 @@ pub struct PlanDevice<'a> {
     pub layout: Option<&'a GamingLayout>,
 }
 
+/// Whether `config_key`'s own scroll feel takes its wheels: it is on, and the
+/// agent may post scrolling in their place.
+fn scroll_feel_captures(config: &Config, config_key: &str, os_mouse_hook_available: bool) -> bool {
+    os_mouse_hook_available
+        && config.app_settings.capture_mouse_events
+        && config.wheel_curve(config_key).enabled
+}
+
 /// Build one device's plan from the config (per-app effective for `app`).
 #[must_use]
 pub fn plan_for_device(
@@ -420,7 +432,8 @@ pub fn plan_for_device(
             route,
             spec: CaptureSpec {
                 capture_thumbwheel: thumbwheel_sensitivity != ThumbwheelSensitivity::DEFAULT
-                    || thumbwheel_bindings_nondefault,
+                    || thumbwheel_bindings_nondefault
+                    || scroll_feel_captures(config, config_key, os_mouse_hook_available),
                 divert_gesture_sources: GESTURE_SOURCE_BUTTONS
                     .into_iter()
                     .filter(|(_, button)| gesture_bindings.contains_key(button))
@@ -444,6 +457,7 @@ pub fn plan_for_device(
             thumbwheel_sensitivity,
             invert_wheel: false,
             momentum: config.momentum_scrolling(config_key),
+            wheel_curve: config.wheel_curve(config_key),
             pointer: None,
             shift_bindings: shift_bindings_for(config, config_key),
         },

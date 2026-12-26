@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     CameraControls, CameraStreamMode, Config, DeviceIdentity, DisableKey, GKeyOwner, GamingKeyMode,
-    LightSettings, Lighting, MomentumScrolling, OnboardMemory, ScrollResolution, SmartShift,
-    ThumbwheelSensitivity,
+    LightSettings, Lighting, MomentumScrolling, OnboardMemory, ScrollCurve, ScrollResolution,
+    SmartShift, ThumbwheelSensitivity,
 };
 use crate::binding::{
     Action, ActionRingConfig, ActionRingIcon, ActionRingSize, ActionRingSlot, Binding, ButtonId,
@@ -754,6 +754,23 @@ impl Config {
             .entry(device_key.to_string())
             .or_default()
             .smooth_wheel = enabled;
+    }
+
+    /// `device_key`'s own scroll feel
+    /// ([`DeviceConfig::wheel_curve`](super::DeviceConfig::wheel_curve)).
+    #[must_use]
+    pub fn wheel_curve(&self, device_key: &str) -> ScrollCurve {
+        self.devices
+            .get(device_key)
+            .map_or_else(ScrollCurve::default, |d| d.wheel_curve.clamped())
+    }
+
+    /// Replace `device_key`'s own scroll feel.
+    pub fn set_wheel_curve(&mut self, device_key: &str, curve: ScrollCurve) {
+        self.devices
+            .entry(device_key.to_string())
+            .or_default()
+            .wheel_curve = curve;
     }
 }
 

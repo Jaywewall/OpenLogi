@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use openlogi_core::binding::ButtonId;
-use openlogi_core::config::MomentumParams;
+use openlogi_core::config::{MomentumParams, ScrollCurve, ThumbwheelSensitivity};
 use openlogi_core::device_order::PhysicalDeviceKey;
 use openlogi_core::scroll::ScrollDelta;
 use openlogi_hid::{
@@ -85,6 +85,23 @@ impl GestureOutputs {
         if !self.scroll.try_hidpp_scroll(session, delta) {
             // HID++ diversion consumed the physical input already, so direct
             // synthesis is this source's fail-open path.
+            openlogi_inject::post_scroll(delta);
+        }
+    }
+
+    /// Post a thumb-wheel scroll on the speed curve. `delta` already carries
+    /// `sensitivity`, which the curve must not mistake for wheel speed.
+    fn post_curved_thumb_scroll(
+        &self,
+        session: &HidppSessionId,
+        delta: ScrollDelta,
+        sensitivity: ThumbwheelSensitivity,
+        curve: ScrollCurve,
+    ) {
+        if !self
+            .scroll
+            .try_hidpp_curved_thumb(session, delta, sensitivity, curve)
+        {
             openlogi_inject::post_scroll(delta);
         }
     }
@@ -304,6 +321,7 @@ fn same_bindings(a: &DispatchPlan, b: &DispatchPlan) -> bool {
         thumbwheel_sensitivity,
         invert_wheel,
         momentum,
+        wheel_curve,
         pointer: _,
         shift_bindings,
     } = a;
@@ -314,6 +332,7 @@ fn same_bindings(a: &DispatchPlan, b: &DispatchPlan) -> bool {
         && *thumbwheel_sensitivity == b.thumbwheel_sensitivity
         && *invert_wheel == b.invert_wheel
         && *momentum == b.momentum
+        && *wheel_curve == b.wheel_curve
         && *shift_bindings == b.shift_bindings
 }
 

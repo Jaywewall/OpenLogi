@@ -73,7 +73,7 @@ pub(super) fn main_wheel_divert(
     let wanted = os_mouse_hook_available
         && config.app_settings.capture_mouse_events
         && config.device_enabled(&dev.config_key)
-        && config.smooth_wheel(&dev.config_key)
+        && (config.smooth_wheel(&dev.config_key) || config.wheel_curve(&dev.config_key).enabled)
         && dev.capabilities.is_some_and(|caps| caps.hires_wheel);
     if !wanted {
         return None;
@@ -83,8 +83,10 @@ pub(super) fn main_wheel_divert(
         resolution,
         inverted,
         // Momentum scrolling measures the wheel's speed: fractions of a notch
-        // make its glide smooth and let a finger stop show sooner.
-        high_resolution: config.momentum_scrolling(&dev.config_key).enabled,
+        // make its glide smooth and let a finger stop show sooner. The speed
+        // curve is defined in those fractions.
+        high_resolution: config.momentum_scrolling(&dev.config_key).enabled
+            || config.wheel_curve(&dev.config_key).enabled,
     })
 }
 

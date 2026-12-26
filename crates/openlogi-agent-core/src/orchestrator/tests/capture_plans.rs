@@ -113,6 +113,11 @@ fn desktop_switches_follow_the_animation_setting() {
     let mut settings = Config::default().app_settings;
     assert_eq!(
         desktop_switch(&settings),
+        openlogi_inject::DesktopSwitch::Quick
+    );
+    settings.quick_desktop_switch = false;
+    assert_eq!(
+        desktop_switch(&settings),
         openlogi_inject::DesktopSwitch::Animated
     );
     settings.animate_desktop_switch = false;
@@ -169,6 +174,13 @@ fn published_plans_carry_the_held_wheel_inversion_of_the_link() {
 #[test]
 fn published_plans_divert_the_main_wheel_only_while_the_hook_runs() {
     let mut config = Config::default();
+    config.set_wheel_curve(
+        "a",
+        ScrollCurve {
+            enabled: false,
+            ..ScrollCurve::default()
+        },
+    );
     config.set_smooth_wheel("a", true);
     let mut device = dev("a", 1, true);
     device.capabilities = Some(Capabilities {

@@ -107,6 +107,31 @@ fn smooth_wheel_defaults_off_and_roundtrips_per_device() {
 }
 
 #[test]
+fn a_scroll_curve_is_on_by_default_and_a_tuned_one_survives_adoption() {
+    let route = "receiver:82839805:slot:2";
+    let mut config = Config::default();
+    assert!(config.wheel_curve(route).enabled);
+    let tuned = ScrollCurve {
+        enabled: false,
+        speed: 140,
+        ..ScrollCurve::default()
+    };
+    config.set_wheel_curve(route, tuned);
+    let mut config = write_and_read(&config);
+    let canonical = crate::device_order::PhysicalDeviceKey::parse("unit:4f4c4403").expect("valid");
+    assert!(config.adopt_route(&canonical, route, None));
+    assert_eq!(config.wheel_curve("unit:4f4c4403"), tuned);
+
+    // A hand-edited zero must not leave a wheel that cannot scroll.
+    let stuck = ScrollCurve {
+        speed: 0,
+        ..ScrollCurve::default()
+    };
+    config.set_wheel_curve(route, stuck);
+    assert_eq!(config.wheel_curve(route).speed, ScrollCurve::SPEED_MIN);
+}
+
+#[test]
 fn a_smooth_wheel_opt_in_survives_route_adoption() {
     let route = "receiver:82839805:slot:2";
     let mut config = Config::default();
