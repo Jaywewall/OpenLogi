@@ -1,8 +1,8 @@
 //! Categorized action, shortcut, path, and icon editor for one ring slot.
 
 use gpui::{
-    Entity, InteractiveElement, IntoElement, ParentElement, Role, ScrollHandle,
-    StatefulInteractiveElement as _, Styled, div, linear_color_stop, linear_gradient,
+    App, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, ScrollHandle,
+    StatefulInteractiveElement as _, Styled, Window, div, linear_color_stop, linear_gradient,
     prelude::FluentBuilder as _, px, rgb, svg,
 };
 use gpui_kit::component::{
@@ -25,6 +25,9 @@ use crate::ui::theme::{self, Palette, Typography as _};
 /// Height of the fade over the library's bottom edge. The library ends with
 /// as much padding, so its last row can scroll clear of the fade.
 const LIBRARY_FADE_H: f32 = 24.;
+
+/// Right inset of the library, so its scrollbar never covers a control.
+const LIBRARY_SCROLLBAR_W: f32 = 16.;
 
 /// The three single-field Power User inputs the ring's slot editor exposes.
 /// [`PowerUserKind::Workflow`] needs a multi-step list editor this panel
@@ -89,15 +92,17 @@ pub(super) fn action_library(
         .child(action_rows_scroller(
             v_flex()
                 .p_1p5()
+                .pr(px(LIBRARY_SCROLLBAR_W))
                 .pb(px(LIBRARY_FADE_H))
                 .when_some(current_action.as_ref(), |library, action| {
-                    library.child(icon_editor(
+                    library.child(IconEditor {
                         slot,
-                        action,
-                        current.and_then(ActionRingEntry::custom_icon),
+                        action_icon: action_icon_path(action),
+                        current: current.and_then(ActionRingEntry::custom_icon),
                         pal,
-                    ))
+                    })
                 })
+                .children(action_sections(slot, current_action.as_ref(), pal))
                 .child(path_editor(slot, application_input, pal))
                 .child(text_action_editor(
                     slot,
@@ -122,8 +127,7 @@ pub(super) fn action_library(
                     PowerUserKind::RunShellCommand,
                     &power_user.shell_command,
                     pal,
-                ))
-                .children(action_sections(slot, current_action.as_ref(), pal)),
+                )),
             library_scroll,
             pal,
         ))
@@ -190,41 +194,109 @@ fn action_rows_scroller(
         .vertical_scrollbar(scroll)
 }
 
-fn icon_editor(
+/// The slot's icon: one row showing it, which unfolds the grid that changes it.
+/// Folded by default so the actions below start within the card.
+#[derive(IntoElement)]
+struct IconEditor {
     slot: ActionRingSlot,
-    action: &Action,
+    /// The icon the slot's action brings, used without a custom one.
+    action_icon: &'static str,
+    current: Option<ActionRingIcon>,
+    pal: Palette,
+}
+
+impl RenderOnce for IconEditor {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            slot,
+            action_icon,
+            current,
+            pal,
+        } = self;
+        let open_state = window.use_keyed_state("ring-icons-open", cx, |_, _| false);
+        let open = *open_state.read(cx);
+        let label = tr!("action_ring.icon");
+
+        v_flex()
+            .gap_1()
+            .child(
+                div().debug_selector(|| "ring-icon-row".into()).child(
+                    MenuRow::new("ring-icon-row")
+                        .role(Role::Button)
+                        .aria_label(label.clone())
+                        .aria_expanded(open)
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    svg()
+                                        .path(
+                                            current.map_or(action_icon, ActionRingIcon::asset_path),
+                                        )
+                                        .size_4()
+                                        .flex_none()
+                                        .text_color(pal.text_muted),
+                                )
+                                .child(label),
+                        )
+                        .child(
+                            Icon::new(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .size_3()
+                            .text_color(pal.text_muted),
+                        )
+                        .on_click(move |_, _, cx| {
+                            open_state.update(cx, |open, cx| {
+                                *open = !*open;
+                                cx.notify();
+                            });
+                        }),
+                ),
+            )
+            .when(open, |editor| {
+                editor.child(icon_grid(slot, action_icon, current, pal))
+            })
+    }
+}
+
+fn icon_grid(
+    slot: ActionRingSlot,
+    action_icon: &'static str,
     current: Option<ActionRingIcon>,
     pal: Palette,
 ) -> impl IntoElement {
-    let default_path = action_icon_path(action);
     let default = icon_button(
         "ring-default-icon",
-        default_path,
+        action_icon,
         tr!("action_ring.use_action_icon"),
         current.is_none(),
         pal,
     )
     .on_click(move |_, _, cx| commit_icon(slot, None, cx));
 
-    v_flex()
+    h_flex()
+        .debug_selector(|| "ring-icon-grid".into())
+        .flex_wrap()
         .gap_1()
-        .child(editor_section(tr!("action_ring.icon"), pal))
-        .child(
-            h_flex().flex_wrap().gap_1().child(default).children(
-                ActionRingIcon::ALL
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(index, icon)| {
-                        icon_button(
-                            ("ring-custom-icon", index),
-                            icon.asset_path(),
-                            rust_i18n::t!(icon.translation_key()),
-                            current == Some(icon),
-                            pal,
-                        )
-                        .on_click(move |_, _, cx| commit_icon(slot, Some(icon), cx))
-                    }),
-            ),
+        .child(default)
+        .children(
+            ActionRingIcon::ALL
+                .into_iter()
+                .enumerate()
+                .map(move |(index, icon)| {
+                    icon_button(
+                        ("ring-custom-icon", index),
+                        icon.asset_path(),
+                        rust_i18n::t!(icon.translation_key()),
+                        current == Some(icon),
+                        pal,
+                    )
+                    .on_click(move |_, _, cx| commit_icon(slot, Some(icon), cx))
+                }),
         )
 }
 
@@ -615,6 +687,15 @@ mod tests {
             shortcut.top() >= card.top() && shortcut.bottom() <= card.bottom(),
             "custom shortcut {shortcut:?} is cut off by the slot editor {card:?}"
         );
+
+        // The icon grid stays folded until its row is clicked.
+        assert!(cx.debug_bounds("ring-icon-grid").is_none());
+        let row = cx
+            .debug_bounds("ring-icon-row")
+            .expect("a filled slot shows its icon row");
+        cx.simulate_click(row.center(), gpui::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("ring-icon-grid").is_some());
 
         // Scrolling the library leaves the shortcut field where it was.
         cx.simulate_event(ScrollEvent {
